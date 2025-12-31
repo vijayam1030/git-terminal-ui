@@ -18,21 +18,33 @@ const (
 )
 
 type model struct {
-	currentView     view
-	cursor          int
-	status          *GitStatus
-	branches        []string
-	commits         []Commit
-	selectedFiles   map[string]bool
-	diffContent     string
-	width           int
-	height          int
-	errorMsg        string
-	loading         bool
-	commitMessage   string
-	commitMode      bool
-	lastRefresh     int64
-	repoPath        string
+	currentView   view
+	cursor        int
+	status        *GitStatus
+	branches      []string
+	commits       []Commit
+	selectedFiles map[string]bool
+	diffContent   string
+	width         int
+	height        int
+	errorMsg      string
+	loading       bool
+	commitMessage string
+	commitMode    bool
+	lastRefresh   int64
+	repoPath      string
+
+	// Mouse tracking
+	mouseX int
+	mouseY int
+
+	// Line positions for clickable areas
+	headerHeight   int
+	viewTabsLine   int
+	contentStartY  int
+	unstagedStartY int
+	stagedStartY   int
+	footerStartY   int
 }
 
 func initialModel(repoPath string) model {
@@ -79,6 +91,31 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		return m, nil
+
+	case tea.MouseMsg:
+		m.mouseX = msg.X
+		m.mouseY = msg.Y
+
+		// Handle mouse clicks
+		if msg.Type == tea.MouseLeft {
+			return m.handleMouseClick(msg.X, msg.Y)
+		}
+
+		// Handle mouse wheel scrolling
+		if msg.Type == tea.MouseWheelUp {
+			if m.cursor > 0 {
+				m.cursor--
+			}
+			return m, nil
+		}
+		if msg.Type == tea.MouseWheelDown {
+			maxCursor := m.getMaxCursor()
+			if m.cursor < maxCursor {
+				m.cursor++
+			}
+			return m, nil
+		}
 		return m, nil
 
 	case tea.KeyMsg:
@@ -236,6 +273,133 @@ func (m model) handleCommitMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m model) handleMouseClick(x, y int) (tea.Model, tea.Cmd) {
+	// Check if clicking in header area for view tabs
+	if y >= 1 && y <= 2 {
+		// View tabs area - check for Status, Log, Branches clicks
+		// Rough positions based on header text
+		if x >= 0 && x < 15 {
+			// Status tab
+			m.currentView = statusView
+			m.cursor = 0
+			return m, nil
+		} else if x >= 15 && x < 30 {
+			// Log tab
+			m.currentView = logView
+			m.cursor = 0
+			return m, nil
+		} else if x >= 30 && x < 50 {
+			// Branches tab
+			m.currentView = branchView
+			m.cursor = 0
+			return m, nil
+		}
+		return m, nil
+	}
+
+	// Handle clicks in content area based on current view
+	switch m.currentView {
+	case statusView:
+		return m.handleStatusViewClick(y)
+	case logView:
+		return m.handleLogViewClick(y)
+	case branchView:
+		return m.handleBranchViewClick(y)
+	}
+
+	return m, nil
+}
+
+func (m model) handleStatusViewClick(y int) (tea.Model, tea.Cmd) {
+	if m.status == nil {
+		return m, nil
+	}
+
+	// Calculate which line was clicked
+	// Header takes ~4 lines (title + branch info + empty line)
+	contentStart := 4
+
+	// Check unstaged section
+	if len(m.status.Unstaged) > 0 {
+		sectionStart := contentStart + 1 // +1 for "Unstaged changes:" header
+		sectionEnd := sectionStart + len(m.status.Unstaged)
+
+		if y >= sectionStart && y < sectionEnd {
+			idx := y - sectionStart
+			if idx >= 0 && idx < len(m.status.Unstaged) {
+				m.cursor = idx
+				// Double-click or direct action: stage the file
+				return m, stageFile(m.status.Unstaged[idx])
+			}
+		}
+		contentStart = sectionEnd + 1
+	}
+
+	// Check staged section
+	if len(m.status.Staged) > 0 {
+		sectionStart := contentStart + 1 // +1 for "Staged changes:" header
+		sectionEnd := sectionStart + len(m.status.Staged)
+
+		if y >= sectionStart && y < sectionEnd {
+			idx := y - sectionStart
+			if idx >= 0 && idx < len(m.status.Staged) {
+				m.cursor = len(m.status.Unstaged) + idx
+				// Double-click or direct action: unstage the file
+				return m, unstageFile(m.status.Staged[idx])
+			}
+		}
+	}
+
+	return m, nil
+}
+
+func (m model) handleLogViewClick(y int) (tea.Model, tea.Cmd) {
+	if len(m.commits) == 0 {
+		return m, nil
+	}
+
+	// Calculate offset for scrolling
+	maxDisplay := m.height - 8
+	if maxDisplay < 1 {
+		maxDisplay = 10
+	}
+
+	start := m.cursor - maxDisplay/2
+	if start < 0 {
+		start = 0
+	}
+
+	contentStart := 3 // Header lines
+	clickedLine := y - contentStart
+
+	if clickedLine >= 0 && clickedLine < maxDisplay {
+		newCursor := start + clickedLine
+		if newCursor >= 0 && newCursor < len(m.commits) {
+			m.cursor = newCursor
+		}
+	}
+
+	return m, nil
+}
+
+func (m model) handleBranchViewClick(y int) (tea.Model, tea.Cmd) {
+	if len(m.branches) == 0 {
+		return m, nil
+	}
+
+	// Account for header (title line + clickable tabs + "Branches:" header + blank line)
+	contentStart := 4 // 3 for main header/tabs + 1 for "Branches:" + 1 blank
+	clickedLine := y - contentStart
+
+	if clickedLine >= 0 && clickedLine < len(m.branches) {
+		m.cursor = clickedLine
+		// Direct action: checkout the branch
+		return m, checkoutBranch(m.branches[clickedLine])
+	}
+
+	return m, nil
+}
+
 func (m model) handleAction() tea.Cmd {
 	switch m.currentView {
 	case statusView:
@@ -351,10 +515,18 @@ func (m model) renderHeader() string {
 		Background(lipgloss.Color("235")).
 		Padding(0, 1)
 
-	viewNames := []string{"Status (1)", "Log (2)", "Branches (3)"}
-	if m.currentView == diffView {
-		viewNames = append(viewNames, "Diff (d)")
-	}
+	tabStyle := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("252")).
+		Background(lipgloss.Color("237")).
+		Padding(0, 1).
+		MarginRight(1)
+
+	activeTabStyle := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("170")).
+		Background(lipgloss.Color("235")).
+		Bold(true).
+		Padding(0, 1).
+		MarginRight(1)
 
 	currentName := ""
 	switch m.currentView {
@@ -369,34 +541,82 @@ func (m model) renderHeader() string {
 	}
 
 	title := titleStyle.Render(fmt.Sprintf(" Git-UE: %s ", currentName))
-	
+
 	if m.loading {
 		title += " [Loading...]"
 	}
 
-	return title + "\n"
+	// Create clickable tabs
+	var tabs []string
+	if m.currentView == statusView {
+		tabs = append(tabs, activeTabStyle.Render("[1] Status"))
+	} else {
+		tabs = append(tabs, tabStyle.Render("[1] Status"))
+	}
+
+	if m.currentView == logView {
+		tabs = append(tabs, activeTabStyle.Render("[2] Log"))
+	} else {
+		tabs = append(tabs, tabStyle.Render("[2] Log"))
+	}
+
+	if m.currentView == branchView {
+		tabs = append(tabs, activeTabStyle.Render("[3] Branches"))
+	} else {
+		tabs = append(tabs, tabStyle.Render("[3] Branches"))
+	}
+
+	if m.currentView == diffView {
+		tabs = append(tabs, activeTabStyle.Render("[d] Diff"))
+	}
+
+	tabBar := strings.Join(tabs, "")
+
+	return title + "\n" + tabBar + "\n"
 }
 
 func (m model) renderFooter() string {
 	helpStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("241"))
 
+	buttonStyle := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("252")).
+		Background(lipgloss.Color("237")).
+		Padding(0, 1).
+		MarginRight(1)
+
 	var help string
+	var actionButtons string
+
 	if m.currentView == statusView {
-		help = "↑/k ↓/j:move  ⏎/space:stage/unstage  S:stage-all  U:unstage-all  c:commit  d:diff  r:refresh  q:quit"
+		help = "↑/k ↓/j:move  ⏎/space:stage/unstage  S:stage-all  U:unstage-all  c:commit  d:diff  r:refresh  q:quit  🖱️ mouse-enabled"
+
+		// Add action buttons
+		if m.status != nil {
+			buttons := []string{}
+			if len(m.status.Unstaged) > 0 {
+				buttons = append(buttons, buttonStyle.Render("[S] Stage All"))
+			}
+			if len(m.status.Staged) > 0 {
+				buttons = append(buttons, buttonStyle.Render("[U] Unstage All"))
+				buttons = append(buttons, buttonStyle.Render("[c] Commit"))
+			}
+			buttons = append(buttons, buttonStyle.Render("[r] Refresh"))
+			actionButtons = "\n" + strings.Join(buttons, " ")
+		}
 	} else if m.currentView == logView {
-		help = "↑/k ↓/j:move  1:status  2:log  3:branches  r:refresh  q:quit"
+		help = "↑/k ↓/j:move  1:status  2:log  3:branches  r:refresh  q:quit  🖱️ mouse-enabled"
 	} else if m.currentView == branchView {
-		help = "↑/k ↓/j:move  ⏎:checkout  1:status  2:log  3:branches  r:refresh  q:quit"
+		help = "↑/k ↓/j:move  ⏎:checkout  1:status  2:log  3:branches  r:refresh  q:quit  🖱️ mouse-enabled"
 	} else if m.currentView == diffView {
-		help = "1:status  2:log  3:branches  r:refresh  q:quit"
+		help = "1:status  2:log  3:branches  r:refresh  q:quit  🖱️ mouse-enabled"
 	}
 
 	errorStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("196")).
 		Bold(true)
 
-	result := "\n" + helpStyle.Render(help)
+	result := actionButtons + "\n" + helpStyle.Render(help)
 	if m.errorMsg != "" {
 		result += "\n" + errorStyle.Render("Error: "+m.errorMsg)
 	}
@@ -420,7 +640,7 @@ func (m model) renderStatus() string {
 	b.WriteString(titleStyle.Render(fmt.Sprintf("Ahead: %d, Behind: %d", m.status.Ahead, m.status.Behind)) + "\n\n")
 
 	if len(m.status.Unstaged) > 0 {
-		b.WriteString(titleStyle.Render("Unstaged changes:") + "\n")
+		b.WriteString(titleStyle.Render("Unstaged changes:") + " (click to stage)\n")
 		for i, file := range m.status.Unstaged {
 			cursor := " "
 			style := fileStyle
@@ -435,7 +655,7 @@ func (m model) renderStatus() string {
 
 	stagedOffset := len(m.status.Unstaged)
 	if len(m.status.Staged) > 0 {
-		b.WriteString(titleStyle.Render("Staged changes:") + "\n")
+		b.WriteString(titleStyle.Render("Staged changes:") + " (click to unstage)\n")
 		for i, file := range m.status.Staged {
 			cursor := " "
 			style := fileStyle
@@ -513,15 +733,18 @@ func (m model) renderBranches() string {
 	}
 
 	var b strings.Builder
+	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("208"))
 	branchStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("green"))
 	selectedStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("170")).Bold(true)
 	cursorStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("170"))
 	currentStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true)
 
+	b.WriteString(titleStyle.Render("Branches:") + " (click to checkout)\n\n")
+
 	for i, branch := range m.branches {
 		cursor := " "
 		style := branchStyle
-		
+
 		isCurrent := strings.HasPrefix(branch, "* ")
 		displayBranch := branch
 		if isCurrent {
