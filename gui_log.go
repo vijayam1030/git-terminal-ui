@@ -1,3 +1,6 @@
+//go:build gui
+// +build gui
+
 package main
 
 import (
@@ -25,22 +28,22 @@ func (g *GitGUI) buildLogView() {
 				box := obj.(*fyne.Container)
 				hashLabel := box.Objects[0].(*widget.Label)
 				detailLabel := box.Objects[1].(*widget.Label)
-				
+
 				hashLabel.SetText(fmt.Sprintf("%s - %s", commit.ShortHash, commit.Message))
 				detailLabel.SetText(fmt.Sprintf("by %s, %s", commit.Author, commit.Date))
 			}
 		},
 	)
-	
+
 	g.commitList.OnSelected = func(id widget.ListItemID) {
 		if id < len(g.commits) {
 			commit := g.commits[id]
 			g.showCommitDiff(commit.Hash)
 		}
 	}
-	
+
 	title := widget.NewLabelWithStyle("Commit History", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	
+
 	g.logView = container.NewBorder(
 		container.NewPadded(title),
 		nil, nil, nil,

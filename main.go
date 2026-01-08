@@ -9,7 +9,7 @@ import (
 )
 
 func main() {
-	// Check for GUI mode flag
+	// Check for GUI mode flag (CLI is now default)
 	useGUI := false
 	for _, arg := range os.Args[1:] {
 		if arg == "--gui" || arg == "-g" {
@@ -22,13 +22,13 @@ func main() {
 		}
 	}
 
-	// Launch GUI if requested
+	// Launch GUI if requested, otherwise use CLI
 	if useGUI {
 		RunGUI()
 		return
 	}
 
-	// Otherwise run CLI mode
+	// Default to CLI mode
 	runCLI()
 }
 
@@ -55,7 +55,7 @@ func printHelp() {
 	help := `Git-UE - Ultra-fast Git UI
 
 Usage:
-  git-ue           Launch in CLI mode (terminal UI)
+  git-ue           Launch in CLI mode (terminal UI) - DEFAULT
   git-ue --gui     Launch in GUI mode (graphical window)
   git-ue -g        Same as --gui
   git-ue --help    Show this help message

@@ -1,3 +1,6 @@
+//go:build gui
+// +build gui
+
 package main
 
 import (
@@ -13,7 +16,7 @@ import (
 func (g *GitGUI) buildStatusView() {
 	// Unstaged files section
 	unstagedLabel := widget.NewLabelWithStyle("Unstaged Changes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	
+
 	g.unstagedList = widget.NewList(
 		func() int {
 			return len(g.unstagedFiles)
@@ -32,25 +35,26 @@ func (g *GitGUI) buildStatusView() {
 			}
 		},
 	)
-	
+
 	g.unstagedList.OnSelected = func(id widget.ListItemID) {
+		g.selectedUnstaged = id
 		if id < len(g.unstagedFiles) {
 			g.showFileDiff(g.unstagedFiles[id], false)
 		}
 	}
-	
+
 	stageBtn := widget.NewButtonWithIcon("Stage", theme.MediaPlayIcon(), func() {
-		if g.unstagedList.Selected < 0 {
+		if g.selectedUnstaged < 0 || g.selectedUnstaged >= len(g.unstagedFiles) {
 			return
 		}
-		file := g.unstagedFiles[g.unstagedList.Selected]
+		file := g.unstagedFiles[g.selectedUnstaged]
 		if _, err := runGitCommand("add", file); err != nil {
 			g.showError(err)
 		} else {
 			g.refreshData()
 		}
 	})
-	
+
 	stageAllBtn := widget.NewButton("Stage All", func() {
 		if _, err := runGitCommand("add", "-A"); err != nil {
 			g.showError(err)
@@ -59,17 +63,17 @@ func (g *GitGUI) buildStatusView() {
 			g.refreshData()
 		}
 	})
-	
+
 	unstagedButtons := container.NewHBox(stageBtn, stageAllBtn)
 	unstagedSection := container.NewBorder(
 		container.NewVBox(unstagedLabel, unstagedButtons),
 		nil, nil, nil,
 		g.unstagedList,
 	)
-	
+
 	// Staged files section
 	stagedLabel := widget.NewLabelWithStyle("Staged Changes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	
+
 	g.stagedList = widget.NewList(
 		func() int {
 			return len(g.stagedFiles)
@@ -88,25 +92,26 @@ func (g *GitGUI) buildStatusView() {
 			}
 		},
 	)
-	
+
 	g.stagedList.OnSelected = func(id widget.ListItemID) {
+		g.selectedStaged = id
 		if id < len(g.stagedFiles) {
 			g.showFileDiff(g.stagedFiles[id], true)
 		}
 	}
-	
+
 	unstageBtn := widget.NewButtonWithIcon("Unstage", theme.MediaPauseIcon(), func() {
-		if g.stagedList.Selected < 0 {
+		if g.selectedStaged < 0 || g.selectedStaged >= len(g.stagedFiles) {
 			return
 		}
-		file := g.stagedFiles[g.stagedList.Selected]
+		file := g.stagedFiles[g.selectedStaged]
 		if _, err := runGitCommand("reset", "HEAD", file); err != nil {
 			g.showError(err)
 		} else {
 			g.refreshData()
 		}
 	})
-	
+
 	unstageAllBtn := widget.NewButton("Unstage All", func() {
 		if _, err := runGitCommand("reset", "HEAD"); err != nil {
 			g.showError(err)
@@ -115,22 +120,22 @@ func (g *GitGUI) buildStatusView() {
 			g.refreshData()
 		}
 	})
-	
+
 	commitBtn := widget.NewButtonWithIcon("Commit", theme.MailSendIcon(), func() {
 		g.showCommitDialog()
 	})
-	
+
 	stagedButtons := container.NewHBox(unstageBtn, unstageAllBtn, widget.NewSeparator(), commitBtn)
 	stagedSection := container.NewBorder(
 		container.NewVBox(stagedLabel, stagedButtons),
 		nil, nil, nil,
 		g.stagedList,
 	)
-	
+
 	// Split view
 	split := container.NewHSplit(unstagedSection, stagedSection)
 	split.Offset = 0.5
-	
+
 	g.statusView = container.NewPadded(split)
 }
 
@@ -139,11 +144,11 @@ func (g *GitGUI) showCommitDialog() {
 		dialog.ShowInformation("No Staged Changes", "Stage some changes before committing.", g.window)
 		return
 	}
-	
+
 	messageEntry := widget.NewMultiLineEntry()
 	messageEntry.SetPlaceHolder("Enter commit message...")
 	messageEntry.Resize(fyne.NewSize(500, 100))
-	
+
 	commitDialog := dialog.NewCustomConfirm(
 		"Commit Changes",
 		"Commit",
@@ -164,7 +169,7 @@ func (g *GitGUI) showCommitDialog() {
 		},
 		g.window,
 	)
-	
+
 	commitDialog.Resize(fyne.NewSize(600, 300))
 	commitDialog.Show()
 }
@@ -175,7 +180,7 @@ func (g *GitGUI) showFileDiff(file string, staged bool) {
 		args = append(args, "--cached")
 	}
 	args = append(args, file)
-	
+
 	if out, err := runGitCommand(args...); err == nil {
 		g.diffText.SetText(out)
 		g.switchView("diff")

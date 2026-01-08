@@ -1,3 +1,6 @@
+//go:build gui
+// +build gui
+
 package main
 
 import (
@@ -26,7 +29,7 @@ func (g *GitGUI) buildBranchView() {
 				box := obj.(*fyne.Container)
 				icon := box.Objects[0].(*widget.Icon)
 				label := box.Objects[1].(*widget.Label)
-				
+
 				branch := g.branches[id]
 				if strings.HasPrefix(branch, "* ") {
 					icon.SetResource(theme.CheckButtonCheckedIcon())
@@ -40,15 +43,19 @@ func (g *GitGUI) buildBranchView() {
 			}
 		},
 	)
-	
+
+	g.branchList.OnSelected = func(id widget.ListItemID) {
+		g.selectedBranch = id
+	}
+
 	checkoutBtn := widget.NewButtonWithIcon("Checkout", theme.NavigateNextIcon(), func() {
-		if g.branchList.Selected < 0 {
+		if g.selectedBranch < 0 || g.selectedBranch >= len(g.branches) {
 			return
 		}
-		
-		branch := strings.TrimSpace(strings.TrimPrefix(g.branches[g.branchList.Selected], "* "))
+
+		branch := strings.TrimSpace(strings.TrimPrefix(g.branches[g.selectedBranch], "* "))
 		branch = strings.TrimPrefix(branch, "remotes/origin/")
-		
+
 		dialog.ShowConfirm(
 			"Checkout Branch",
 			"Switch to branch: "+branch+"?",
@@ -65,22 +72,22 @@ func (g *GitGUI) buildBranchView() {
 			g.window,
 		)
 	})
-	
+
 	newBranchBtn := widget.NewButtonWithIcon("New Branch", theme.ContentAddIcon(), func() {
 		g.showNewBranchDialog()
 	})
-	
+
 	deleteBranchBtn := widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), func() {
-		if g.branchList.Selected < 0 {
+		if g.selectedBranch < 0 || g.selectedBranch >= len(g.branches) {
 			return
 		}
-		
-		branch := strings.TrimSpace(strings.TrimPrefix(g.branches[g.branchList.Selected], "* "))
-		if strings.HasPrefix(g.branches[g.branchList.Selected], "* ") {
+
+		branch := strings.TrimSpace(strings.TrimPrefix(g.branches[g.selectedBranch], "* "))
+		if strings.HasPrefix(g.branches[g.selectedBranch], "* ") {
 			dialog.ShowInformation("Cannot Delete", "Cannot delete the current branch", g.window)
 			return
 		}
-		
+
 		dialog.ShowConfirm(
 			"Delete Branch",
 			"Delete branch: "+branch+"?",
@@ -97,10 +104,10 @@ func (g *GitGUI) buildBranchView() {
 			g.window,
 		)
 	})
-	
+
 	buttons := container.NewHBox(checkoutBtn, newBranchBtn, deleteBranchBtn)
 	title := widget.NewLabelWithStyle("Branches", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	
+
 	g.branchView = container.NewBorder(
 		container.NewVBox(title, buttons),
 		nil, nil, nil,
@@ -111,7 +118,7 @@ func (g *GitGUI) buildBranchView() {
 func (g *GitGUI) showNewBranchDialog() {
 	nameEntry := widget.NewEntry()
 	nameEntry.SetPlaceHolder("branch-name")
-	
+
 	dialog.NewCustomConfirm(
 		"Create New Branch",
 		"Create",

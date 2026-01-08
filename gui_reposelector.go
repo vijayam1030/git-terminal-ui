@@ -1,3 +1,6 @@
+//go:build gui
+// +build gui
+
 package main
 
 import (
@@ -13,10 +16,10 @@ import (
 
 func (g *GitGUI) buildRepoSelector() {
 	title := widget.NewLabelWithStyle("Select Git Repository", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	
+
 	repoList := []string{}
 	var listWidget *widget.List
-	
+
 	listWidget = widget.NewList(
 		func() int {
 			return len(repoList)
@@ -31,7 +34,7 @@ func (g *GitGUI) buildRepoSelector() {
 			if id < len(repoList) {
 				box := obj.(*fyne.Container)
 				label := box.Objects[1].(*widget.Label)
-				
+
 				path := repoList[id]
 				if homeDir, err := os.UserHomeDir(); err == nil {
 					if rel, err := filepath.Rel(homeDir, path); err == nil {
@@ -42,9 +45,9 @@ func (g *GitGUI) buildRepoSelector() {
 			}
 		},
 	)
-	
+
 	statusLabel := widget.NewLabel("Searching for repositories...")
-	
+
 	// Search for repos
 	go func() {
 		homeDir, _ := os.UserHomeDir()
@@ -56,21 +59,26 @@ func (g *GitGUI) buildRepoSelector() {
 			"C:\\projects",
 			"C:\\dev",
 		}
-		
+
 		msg := findReposSync(searchPaths)
 		repoList = msg.repos
 		listWidget.Refresh()
-		
+
 		if len(repoList) == 0 {
 			statusLabel.SetText("No repositories found")
 		} else {
 			statusLabel.SetText("Select a repository to open")
 		}
 	}()
-	
+
+	var selectedRepoIdx int = -1
+	listWidget.OnSelected = func(id widget.ListItemID) {
+		selectedRepoIdx = id
+	}
+
 	openBtn := widget.NewButtonWithIcon("Open", theme.FolderOpenIcon(), func() {
-		if listWidget.Selected >= 0 && listWidget.Selected < len(repoList) {
-			selectedRepo := repoList[listWidget.Selected]
+		if selectedRepoIdx >= 0 && selectedRepoIdx < len(repoList) {
+			selectedRepo := repoList[selectedRepoIdx]
 			if err := os.Chdir(selectedRepo); err != nil {
 				dialog.ShowError(err, g.window)
 			} else {
@@ -79,13 +87,13 @@ func (g *GitGUI) buildRepoSelector() {
 			}
 		}
 	})
-	
+
 	browseBtn := widget.NewButton("Browse...", func() {
 		dialog.ShowFolderOpen(func(dir fyne.ListableURI, err error) {
 			if err != nil || dir == nil {
 				return
 			}
-			
+
 			path := dir.Path()
 			// Check if it's a git repo
 			if _, err := os.Stat(filepath.Join(path, ".git")); err == nil {
@@ -100,33 +108,33 @@ func (g *GitGUI) buildRepoSelector() {
 			}
 		}, g.window)
 	})
-	
+
 	buttons := container.NewHBox(openBtn, browseBtn)
-	
+
 	content := container.NewBorder(
 		container.NewVBox(title, statusLabel),
 		buttons,
 		nil, nil,
 		listWidget,
 	)
-	
+
 	g.window.SetContent(container.NewPadded(content))
 }
 
 func findReposSync(searchPaths []string) reposFoundMsg {
 	repos := []string{}
 	seen := make(map[string]bool)
-	
+
 	for _, searchPath := range searchPaths {
 		if _, err := os.Stat(searchPath); os.IsNotExist(err) {
 			continue
 		}
-		
+
 		filepath.Walk(searchPath, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return nil
 			}
-			
+
 			rel, _ := filepath.Rel(searchPath, path)
 			if len(filepath.SplitList(rel)) > 4 {
 				if info.IsDir() {
@@ -134,7 +142,7 @@ func findReposSync(searchPaths []string) reposFoundMsg {
 				}
 				return nil
 			}
-			
+
 			if info.IsDir() && info.Name() == ".git" {
 				repoPath := filepath.Dir(path)
 				if !seen[repoPath] {
@@ -143,7 +151,7 @@ func findReposSync(searchPaths []string) reposFoundMsg {
 				}
 				return filepath.SkipDir
 			}
-			
+
 			if info.IsDir() {
 				skipDirs := []string{
 					"node_modules", "vendor", ".git", "build", "dist",
@@ -156,10 +164,10 @@ func findReposSync(searchPaths []string) reposFoundMsg {
 					}
 				}
 			}
-			
+
 			return nil
 		})
 	}
-	
+
 	return reposFoundMsg{repos: repos, err: nil}
 }
