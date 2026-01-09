@@ -207,7 +207,7 @@ func checkoutBranch(branchLine string) tea.Cmd {
 		branch := strings.TrimSpace(strings.TrimPrefix(branchLine, "* "))
 		// Remove remotes/ prefix if present
 		branch = strings.TrimPrefix(branch, "remotes/origin/")
-		
+
 		_, err := runGitCommand("checkout", branch)
 		if err != nil {
 			return statusMsg{err: err}
@@ -226,5 +226,262 @@ func fetchDiff(file string, staged bool) tea.Cmd {
 
 		out, err := runGitCommand(args...)
 		return diffMsg{content: out, err: err}
+	}
+}
+
+// Push/Pull/Fetch operations
+func gitPush() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("push")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchStatus()
+	}
+}
+
+func gitPull() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("pull")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchBranches, fetchLog)()
+	}
+}
+
+func gitFetch() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("fetch")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchBranches)()
+	}
+}
+
+// Stash operations
+func gitStash() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("stash")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchStatus()
+	}
+}
+
+func gitStashPop() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("stash", "pop")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchStatus()
+	}
+}
+
+func gitStashList() ([]string, error) {
+	out, err := runGitCommand("stash", "list")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return []string{}, nil
+	}
+	return lines, nil
+}
+
+// Rebase operations
+func gitRebase(branch string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("rebase", branch)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchLog)()
+	}
+}
+
+func gitRebaseAbort() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("rebase", "--abort")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchStatus()
+	}
+}
+
+func gitRebaseContinue() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("rebase", "--continue")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchStatus()
+	}
+}
+
+// Merge operations
+func gitMerge(branch string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("merge", branch)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchLog)()
+	}
+}
+
+func gitMergeAbort() tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("merge", "--abort")
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchStatus()
+	}
+}
+
+// Cherry-pick operations
+func gitCherryPick(commitHash string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("cherry-pick", commitHash)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchLog)()
+	}
+}
+
+// Tag operations
+func gitCreateTag(name, message string) tea.Cmd {
+	return func() tea.Msg {
+		var err error
+		if message != "" {
+			_, err = runGitCommand("tag", "-a", name, "-m", message)
+		} else {
+			_, err = runGitCommand("tag", name)
+		}
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return statusMsg{}
+	}
+}
+
+func gitDeleteTag(name string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("tag", "-d", name)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return statusMsg{}
+	}
+}
+
+func getGitTags() ([]string, error) {
+	out, err := runGitCommand("tag", "-l")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return []string{}, nil
+	}
+	return lines, nil
+}
+
+// Remote operations
+func getGitRemotes() ([]string, error) {
+	out, err := runGitCommand("remote", "-v")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return []string{}, nil
+	}
+	return lines, nil
+}
+
+// Amend commit
+func gitAmendCommit(message string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("commit", "--amend", "-m", message)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchLog)()
+	}
+}
+
+// Reset operations
+func gitResetSoft(commitHash string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("reset", "--soft", commitHash)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchLog)()
+	}
+}
+
+func gitResetMixed(commitHash string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("reset", "--mixed", commitHash)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchLog)()
+	}
+}
+
+func gitResetHard(commitHash string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("reset", "--hard", commitHash)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchLog)()
+	}
+}
+
+// Discard changes
+func gitDiscardFile(file string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("checkout", "--", file)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchStatus()
+	}
+}
+
+// Create new branch
+func gitCreateBranch(name string) tea.Cmd {
+	return func() tea.Msg {
+		_, err := runGitCommand("checkout", "-b", name)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return tea.Batch(fetchStatus, fetchBranches)()
+	}
+}
+
+// Delete branch
+func gitDeleteBranch(name string, force bool) tea.Cmd {
+	return func() tea.Msg {
+		flag := "-d"
+		if force {
+			flag = "-D"
+		}
+		_, err := runGitCommand("branch", flag, name)
+		if err != nil {
+			return statusMsg{err: err}
+		}
+		return fetchBranches()
 	}
 }
